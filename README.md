@@ -5,7 +5,7 @@ Restore the old Media Player from Android 13 on a modern Android device (tested 
 ## Install
 
 1. Install a Vector/LSPosed-compatible framework on your device. (I like [Vector](https://github.com/JingMatrix/Vector))
-2. Download and install the [latest release](https://github.com/heladeradr/classic-media-player/releases/tag/release)
+2. Download and install the [latest release](https://github.com/heladeradr/classic-media-player/releases/latest)
 3. In your LSPosed manager, enable the module and tick its scope: **System UI** and **Settings**.
 4. Reboot (or restart System UI and Settings).
 5. Open **Settings**, then go to **Sound & vibration**, **Media** and then **Customize media player**. You will find a new page.
