@@ -18,7 +18,7 @@ On our new page, you can find three big buttons:
 * **Custom**: Lets you mix and match features to your liking (recommended)
 * **New**: Uses the new media player, disabling the module
 
-The only thing you can't toggle is my squiggly bar end cap fix, that makes the end cap of the squiggly line round. I see no reason to turn that off. And the font. And the old swipe transition. Feel free to write a PR (??)
+The only thing you can't toggle is my squiggly bar end cap fix, that makes the end cap of the squiggly line round. I see no reason to turn that off. And the font. And the new swipe transition. Feel free to write a PR (??)
 
 ## OK, but what's YOUR setup?
 
