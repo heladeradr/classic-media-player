@@ -64,7 +64,9 @@ SYSUI = {
 SETTINGS = [c("com.android.settings.sound.MediaControlsSettings"), c("com.android.settings.dashboard.DashboardFragment"),
             "onCreatePreferences", c("androidx.preference.PreferenceCategory"), c("androidx.preference.SwitchPreferenceCompat"),
             c("com.android.settingslib.widget.SegmentedButtonPreference"), c("com.android.settingslib.widget.FooterPreference"),
-            c("com.android.settingslib.widget.SelectorWithWidgetPreference"), c("com.android.settings.core.SubSettingLauncher")]
+            c("com.android.settingslib.widget.SelectorWithWidgetPreference"), c("com.android.settings.core.SubSettingLauncher"),
+            c("com.android.settingslib.widget.SettingsPreferenceGroupAdapter"),
+            c("com.google.android.material.button.MaterialButton")]
 
 
 def dex_blobs(apk):

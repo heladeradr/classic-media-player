@@ -15,12 +15,16 @@ public final class Config {
     public static final String K_CLASSIC = "a13media_classic";        // "1" / "0", default 1
     public static final String K_PRESET = "a13media_preset";         // "classic" / "custom", default classic
     public static final String K_PLAY = "a13media_play_square";      // A13 play button
-    public static final String K_LAYOUT = "a13media_tall_layout";    // A13 card height + spacing
+    public static final String K_LAYOUT = "a13media_tall_layout";    // before v2.5: A13 spacing on/off (see K_SPACING)
+    public static final String K_SPACING = "a13media_spacing";       // classic / comfortable / compact
     public static final String K_NOISE = "a13media_turbulence";      // turbulence noise
     public static final String K_TINT = "a13media_art_tint";         // A13 artwork colours
     public static final String K_DOTS = "a13media_page_dots";        // page indicator dots
     public static final String K_STATUS = "a13media_status";          // written by System UI, shown in Settings; not a setting
     public static final String K_CARDS = "a13media_full_cards";      // full-width cards (no peeking next card)
+    public static final String SPACING_CLASSIC = "classic";          // A13 as it was: text bottom-anchored beside the play button
+    public static final String SPACING_COMFORTABLE = "comfortable";  // A13 spacing, text centred on the play button
+    public static final String SPACING_COMPACT = "compact";          // A17 stock spacing
     public static final String PRESET_CLASSIC = "classic";
     public static final String PRESET_CUSTOM = "custom";
     public static final String PRESET_NEW = "new";
@@ -28,21 +32,25 @@ public final class Config {
     public static final String NOISE_ALWAYS = "always";  // while the card plays ("1" from v2.1)
     public static final String NOISE_OFF = "0";
 
-    public static final String[] ALL_KEYS = {K_CLASSIC, K_PRESET, K_PLAY, K_LAYOUT, K_NOISE, K_TINT, K_DOTS, K_CARDS};
+    public static final String[] ALL_KEYS = {K_CLASSIC, K_PRESET, K_PLAY, K_LAYOUT, K_SPACING, K_NOISE, K_TINT, K_DOTS, K_CARDS};
 
     /** What a hook belongs to. ALWAYS = only the master switch decides. */
     public enum Group { ALWAYS, PLAY, LAYOUT, NOISE, TINT, DOTS, CARDS, TINT_OR_NOISE }
 
     /** The effective state: every option already combined with the master switch and the preset. */
     public static final class Snapshot {
-        public final boolean classic, custom, play, layout, noise, noiseAlways, tint, dots, cards;
+        /** layout = any Android 13 spacing (classic or comfortable); centred = comfortable. */
+        public final boolean classic, custom, play, layout, centred, noise, noiseAlways, tint, dots, cards;
+        public final String spacing;
 
-        Snapshot(boolean classic, boolean custom, boolean play, boolean layout,
+        Snapshot(boolean classic, boolean custom, boolean play, String spacing,
                  String noiseMode, boolean tint, boolean dots, boolean cards) {
             this.classic = classic;
             this.custom = custom;
             this.play = classic && play;
-            this.layout = classic && layout;
+            this.spacing = classic ? spacing : SPACING_COMPACT;
+            this.layout = classic && !SPACING_COMPACT.equals(spacing);
+            this.centred = classic && SPACING_COMFORTABLE.equals(spacing);
             this.noise = classic && !NOISE_OFF.equals(noiseMode);
             this.noiseAlways = classic && NOISE_ALWAYS.equals(noiseMode);
             this.tint = classic && tint;
@@ -66,7 +74,7 @@ public final class Config {
         @Override
         public String toString() {
             if (!classic) return PRESET_NEW;
-            return (custom ? "custom" : "classic") + " play=" + b(play) + " layout=" + b(layout)
+            return (custom ? "custom" : "classic") + " play=" + b(play) + " spacing=" + spacing
                     + " noise=" + (noiseAlways ? NOISE_ALWAYS : noise ? NOISE_PRESS : "0")
                     + " tint=" + b(tint) + " dots=" + b(dots)
                     + " cards=" + b(cards);
@@ -96,6 +104,19 @@ public final class Config {
         return PRESET_CUSTOM.equals(v) ? PRESET_CUSTOM : PRESET_CLASSIC;
     }
 
+    /**
+     * SPACING_CLASSIC, SPACING_COMFORTABLE or SPACING_COMPACT, as the preset makes it. Before v2.5
+     * this was the on/off switch K_LAYOUT: an explicit "0" there means compact, anything else classic.
+     */
+    public static String spacing(Function<String, String> get) {
+        String preset = preset(get);
+        if (PRESET_NEW.equals(preset)) return SPACING_COMPACT;
+        if (PRESET_CLASSIC.equals(preset)) return SPACING_CLASSIC;
+        String v = value(get, K_SPACING);
+        if (SPACING_CLASSIC.equals(v) || SPACING_COMFORTABLE.equals(v) || SPACING_COMPACT.equals(v)) return v;
+        return on(get, K_LAYOUT) ? SPACING_CLASSIC : SPACING_COMPACT;
+    }
+
     /** NOISE_PRESS, NOISE_ALWAYS or NOISE_OFF, as the preset makes it. */
     public static String noiseMode(Function<String, String> get) {
         String preset = preset(get);
@@ -119,7 +140,7 @@ public final class Config {
         boolean custom = PRESET_CUSTOM.equals(preset);
         return new Snapshot(!PRESET_NEW.equals(preset), custom,
                 !custom || on(get, K_PLAY),
-                !custom || on(get, K_LAYOUT),
+                spacing(get),
                 noiseMode(get),
                 !custom || on(get, K_TINT),
                 !custom || on(get, K_DOTS),

@@ -60,5 +60,22 @@ method(R, 'setOnClickListener', '(Lcom/android/settingslib/widget/SelectorWithWi
 method(R + '$OnClickListener', 'onRadioButtonClicked', '(Lcom/android/settingslib/widget/SelectorWithWidgetPreference;)V')
 method(F, 'setLearnMoreText', '(Ljava/lang/CharSequence;)V')
 method(F, 'setLearnMoreAction', '(Landroid/view/View$OnClickListener;)V')
+# connected button groups (spacing, turbulence noise) and the card behind them
+method(S, 'onBindViewHolder', '(Landroidx/preference/PreferenceViewHolder;)V')
+method(S, 'setButtonEnabled', '(IZ)V')
+method(S, 'getCheckedIndex', '()I')
+method('androidx.preference.Preference', 'setWidgetLayoutResource', '(I)V')
+method('androidx.preference.Preference', 'getKey', '()Ljava/lang/String;')
+method('androidx.preference.Preference', 'setSelectable', '(Z)V')
+method('androidx.preference.PreferenceGroupAdapter', 'getItem', '(I)Landroidx/preference/Preference;')
+method('com.android.settingslib.widget.SettingsPreferenceGroupAdapter', 'onBindViewHolder', '(Landroidx/preference/PreferenceViewHolder;I)V')
+B = 'com.google.android.material.button.MaterialButton'
+method(B, 'setIcon', '(Landroid/graphics/drawable/Drawable;)V')
+method(B, 'setInsetTop', '(I)V')
+method(B, 'setInsetBottom', '(I)V')
+# the preview pinned above the list
+P = 'com.android.settings.SettingsPreferenceFragment'
+method(P, 'onCreateView', '(Landroid/view/LayoutInflater;Landroid/view/ViewGroup;Landroid/os/Bundle;)Landroid/view/View;')
+method(P, 'setPinnedHeaderView', '(Landroid/view/View;)V')
 print('dirs:', len(dirs), 'failures:', bad)
 sys.exit(1 if bad else 0)

@@ -22,7 +22,7 @@ $m = ([xml](Get-Content app\AndroidManifest.xml -Raw)).manifest.versionName
 if (-not (Select-String -Path "$pkg\MainHook.java" -SimpleMatch "VERSION_NAME = `"$m`";" -Quiet)) { throw "MainHook.VERSION_NAME differs from the manifest ($m)" }
 Write-Host "[1] unit tests (pure logic, desktop JVM)"
 $pure = @(Get-ChildItem "$pkg\a13" -Filter *.java | ForEach-Object { $_.FullName })
-foreach ($n in 'Guard','NoiseClock','PressWindow','ComposeBits','CardRegistry','Status','Config','SquiggleCap') { $pure += "$pkg\$n.java" }
+foreach ($n in 'Guard','NoiseClock','PressWindow','ComposeBits','CardRegistry','Status','Config','SquiggleCap','Bezier','Anim','ButtonFx','RippleMath','CarouselMath') { $pure += "$pkg\$n.java" }
 $pure += "app\test\GuardPaletteTest.java"
 & javac -d "$tmp\test" @pure ; if ($LASTEXITCODE) { throw "javac tests" }
 & java -cp "$tmp\test" GuardPaletteTest ; if ($LASTEXITCODE) { throw "unit tests failed" }

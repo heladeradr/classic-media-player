@@ -1,7 +1,12 @@
+import com.heladeradragon.hdsclassicmediaplayer.Anim;
+import com.heladeradragon.hdsclassicmediaplayer.Bezier;
+import com.heladeradragon.hdsclassicmediaplayer.ButtonFx;
+import com.heladeradragon.hdsclassicmediaplayer.CarouselMath;
 import com.heladeradragon.hdsclassicmediaplayer.CardRegistry;
 import com.heladeradragon.hdsclassicmediaplayer.ComposeBits;
 import com.heladeradragon.hdsclassicmediaplayer.Guard;
 import com.heladeradragon.hdsclassicmediaplayer.Config;
+import com.heladeradragon.hdsclassicmediaplayer.RippleMath;
 import com.heladeradragon.hdsclassicmediaplayer.SquiggleCap;
 import com.heladeradragon.hdsclassicmediaplayer.NoiseClock;
 import com.heladeradragon.hdsclassicmediaplayer.PressWindow;
@@ -210,14 +215,48 @@ public class GuardPaletteTest {
         check("z never exceeds wrap limit", maxZ <= NoiseClock.Z_WRAP + 0.1f);
         check("wraps through dark and comes back", sawDark && sawBack);
         configTests();
+        spacingTests();
         squiggleTests();
         cardTests();
         cardDiscoveryTests();
         statusTests();
         noiseModeTests();
         pressTests();
+        fxTests();
+        rippleTests();
+        carouselTests();
         System.out.println(count + " checks, " + fails + " failed");
         if (fails > 0) System.exit(1);
+    }
+
+    static void spacingTests() {
+        java.util.Map<String, String> m = new java.util.HashMap<>();
+        check("spacing fresh install = classic", Config.spacing(m::get).equals(Config.SPACING_CLASSIC)
+                && Config.DEFAULT.layout && !Config.DEFAULT.centred);
+        m.put(Config.K_SPACING, Config.SPACING_COMFORTABLE);
+        check("classic preset ignores saved spacing", !Config.parse(m::get).centred);
+        m.put(Config.K_PRESET, Config.PRESET_CUSTOM);
+        check("comfortable = A13 spacing, centred", Config.parse(m::get).layout && Config.parse(m::get).centred
+                && Config.parse(m::get).allows(Config.Group.LAYOUT));
+        m.put(Config.K_SPACING, Config.SPACING_CLASSIC);
+        check("classic spacing = A13, not centred", Config.parse(m::get).layout && !Config.parse(m::get).centred);
+        m.put(Config.K_SPACING, Config.SPACING_COMPACT);
+        check("compact = stock layout", !Config.parse(m::get).layout && !Config.parse(m::get).centred
+                && !Config.parse(m::get).allows(Config.Group.LAYOUT));
+        m.remove(Config.K_SPACING);
+        m.put(Config.K_LAYOUT, "0");
+        check("v2.4 spacing switch off = compact", Config.spacing(m::get).equals(Config.SPACING_COMPACT));
+        m.put(Config.K_LAYOUT, "1");
+        check("v2.4 spacing switch on = classic", Config.spacing(m::get).equals(Config.SPACING_CLASSIC));
+        m.put(Config.K_SPACING, "rubbish");
+        check("unknown spacing value falls back", Config.spacing(m::get).equals(Config.SPACING_CLASSIC));
+        m.put(Config.K_SPACING, Config.SPACING_COMFORTABLE);
+        m.put(Config.K_PRESET, Config.PRESET_NEW);
+        check("new preset spacing = compact", Config.spacing(m::get).equals(Config.SPACING_COMPACT)
+                && !Config.parse(m::get).centred && !Config.parse(m::get).layout);
+        m.put(Config.K_PRESET, Config.PRESET_CUSTOM);
+        m.put(Config.K_CLASSIC, "0");
+        check("master off beats comfortable", !Config.parse(m::get).centred && !Config.parse(m::get).layout);
     }
 
     static void configTests() {
@@ -296,6 +335,130 @@ public class GuardPaletteTest {
         w.press(8300);
         check("ripple ending after fade out starts again", !w.showing(9500) && w.showing(9800));
     }
+    static boolean near(float a, float b, float tol) { return Math.abs(a - b) <= tol; }
+
+    static void fxTests() {
+        Bezier e = Bezier.FAST_OUT_SLOW_IN;
+        check("ease 0", e.at(0f) == 0f && e.at(-1f) == 0f);
+        check("ease 1", e.at(1f) == 1f && e.at(2f) == 1f && e.at(Float.NaN) == 0f);
+        check("ease monotonic", e.at(0.2f) < e.at(0.4f) && e.at(0.4f) < e.at(0.8f));
+        check("fast out slow in starts slow, ends ahead", e.at(0.25f) < 0.25f && e.at(0.75f) > 0.75f);
+        check("ease midpoint", near(e.at(0.5f), 0.8f, 0.05f));   // the curve is ~0.8 at half time
+        Bezier a13 = new Bezier(0.518f, 0f, 0f, 1f);
+        check("A13 curve ends", a13.at(0f) == 0f && a13.at(1f) == 1f && a13.at(0.5f) > 0.5f);
+
+        check("bounce rest", ButtonFx.bounce(0) == 1f && ButtonFx.bounce(500) == 1f && ButtonFx.bounce(900) == 1f);
+        check("bounce peak", near(ButtonFx.bounce(250), 1.125f, 1e-4f));
+        check("bounce up then down", ButtonFx.bounce(100) > 1f && ButtonFx.bounce(100) < 1.125f
+                && ButtonFx.bounce(400) > 1f && ButtonFx.bounce(400) < 1.125f);
+
+        ButtonFx.Ripple r = new ButtonFx.Ripple();
+        check("idle ripple", !r.active(0) && r.alpha(0) == 0f && r.radius(0) == 0f);
+        r.press(1000, 10f, 10f, 50f, 20f, 5f, 40f, true);
+        check("ripple starts at the touch", near(r.x(1000), 10f, 1e-3f) && near(r.y(1000), 10f, 1e-3f)
+                && near(r.radius(1000), 5f, 1e-3f) && r.alpha(1000) == 0f);
+        check("ripple fades in over 75 ms", near(r.alpha(1037), 0.493f, 0.02f) && r.alpha(1075) == 1f);
+        check("ripple ends centred and full", near(r.x(1300), 50f, 1e-3f) && near(r.radius(1300), 40f, 1e-3f));
+        check("held ripple stays", r.alpha(5000) == 1f && r.active(5000));
+        r.release(6000);
+        check("fades out over 150 ms", near(r.alpha(6075), 0.5f, 0.01f) && r.alpha(6150) == 0f);
+        check("inactive after the fade", r.active(6100) && !r.active(6150));
+        r = new ButtonFx.Ripple();
+        r.press(0, 0f, 0f, 30f, 30f, 14f, 20f, false);
+        check("unbounded ripple starts at the centre", near(r.x(0), 30f, 1e-3f) && near(r.y(0), 30f, 1e-3f));
+        r.release(20);
+        check("quick tap: fade out waits for the fade in", near(r.alpha(75), 1f, 1e-3f) && r.alpha(225) == 0f);
+        check("quick tap: grow finishes", r.active(100) && !r.active(225));
+
+        Anim v = new Anim(0f, 0.002f);
+        check("anim idle", !v.step(0.016f) && v.value == 0f);
+        v.to(1f);
+        check("anim moves", v.step(0.016f) && v.value > 0f && v.value < 1f);
+        for (int i = 0; i < 200; i++) v.step(0.016f);
+        check("anim settles exactly", v.value == 1f && !v.moving());
+        v.to(0f);
+        check("anim huge dt does not overshoot", v.step(5f) || v.value >= 0f);
+        check("anim lerp", Anim.lerp(2f, 4f, 0.5f) == 3f);
+        check("colour lerp ends", Anim.lerpColour(0xFF000000, 0xFFFFFFFF, 0f) == 0xFF000000
+                && Anim.lerpColour(0xFF000000, 0xFFFFFFFF, 1f) == 0xFFFFFFFF);
+        check("colour lerp mid", Anim.lerpColour(0xFF000000, 0xFFFFFFFF, 0.5f) == 0xFF808080);
+        check("colour lerp alpha", (Anim.lerpColour(0x00FF0000, 0xFFFF0000, 0.5f) >>> 24) == 128);
+    }
+
+    static boolean near(float a, float b) {
+        return Math.abs(a - b) < 0.01f;
+    }
+
+    static void carouselTests() {
+        float w = 360;
+        // peek: [anchor 10 | large w-56 | small 48 | anchor 10], 8dp apart
+        CarouselMath.Strategy peek = new CarouselMath.Strategy(w, 8, false);
+        check("peek large item = width - small - spacing", near(peek.itemSize, w - 56));
+        float peekMax = peek.pageScroll(1, 2);
+        check("peek page 1 settles at w-104 (M3 max scroll)", near(peekMax, w - 104));
+        CarouselMath.Placement a0 = CarouselMath.place(peek, 0, 2, 0), a1 = CarouselMath.place(peek, 1, 2, 0);
+        check("peek at rest: card 0 is the large item", near(a0.centre, (w - 56) / 2) && near(a0.mask, w - 56));
+        check("peek at rest: card 1 is the 48dp peek at the right edge", near(a1.centre, w - 24) && near(a1.mask, 48));
+        CarouselMath.Placement b0 = CarouselMath.place(peek, 0, 2, peekMax), b1 = CarouselMath.place(peek, 1, 2, peekMax);
+        check("peek at the end: card 1 is the large item at the right", near(b1.centre, 56 + (w - 56) / 2) && near(b1.mask, w - 56));
+        check("peek at the end: card 0 is the 48dp peek at the left", near(b0.centre, 24) && near(b0.mask, 48));
+        // full width: [anchor 10 | large w | anchor 10], 16dp apart
+        CarouselMath.Strategy full = new CarouselMath.Strategy(w, 16, true);
+        float fullMax = full.pageScroll(1, 2);
+        check("full width: one item as wide as the carousel", near(full.itemSize, w));
+        check("full width: page 1 settles at w+16", near(fullMax, w + 16));
+        CarouselMath.Placement c0 = CarouselMath.place(full, 0, 2, 0), c1 = CarouselMath.place(full, 1, 2, 0);
+        check("full at rest: card 0 fills the carousel, card 1 is out of sight", near(c0.centre, w / 2) && near(c0.mask, w)
+                && c1.centre - c1.mask / 2 >= w);
+        CarouselMath.Placement d0 = CarouselMath.place(full, 0, 2, fullMax), d1 = CarouselMath.place(full, 1, 2, fullMax);
+        check("full at the end: card 1 fills the carousel, card 0 is out of sight", near(d1.centre, w / 2) && near(d1.mask, w)
+                && d0.centre + d0.mask / 2 <= 0);
+        // the swipe has no jumps: a card moves and resizes smoothly while the finger travels
+        for (int mode = 0; mode < 2; mode++) {
+            CarouselMath.Strategy s = mode == 0 ? peek : full;
+            float max = s.pageScroll(1, 2);
+            boolean smooth = true, inside = true;
+            for (int card = 0; card < 2; card++) {
+                CarouselMath.Placement last = CarouselMath.place(s, card, 2, 0);
+                for (float x = 1; x <= max; x += 1) {
+                    CarouselMath.Placement p = CarouselMath.place(s, card, 2, x);
+                    if (Math.abs(p.centre - last.centre) > 3f || Math.abs(p.mask - last.mask) > 3f) smooth = false;
+                    if (p.mask < 0 || p.mask > s.itemSize + 0.01f) inside = false;
+                    last = p;
+                }
+            }
+            check((mode == 0 ? "peek" : "full") + " swipe is continuous", smooth);
+            check((mode == 0 ? "peek" : "full") + " masks never exceed the card", inside);
+        }
+        // halfway through the peek swipe both cards are partly visible and in order
+        CarouselMath.Placement m0 = CarouselMath.place(peek, 0, 2, peekMax / 2), m1 = CarouselMath.place(peek, 1, 2, peekMax / 2);
+        check("peek halfway: card 0 left of card 1, sizes in between",
+                m0.centre < m1.centre && m0.mask > 48 && m0.mask < w - 56 && m1.mask > 48 && m1.mask < w - 56);
+        // a single card never scrolls
+        CarouselMath.Strategy one = new CarouselMath.Strategy(w, 16, true);
+        check("max scroll is 0 for one page", one.pageScroll(0, 1) == 0f);
+    }
+
+    static void rippleTests() {
+        RippleMath.Frame f = RippleMath.at(0, 1000f, 500f, 800f, 100f);
+        check("ripple starts empty", f.width == 0f && f.fadeFill == 0f && f.fadeRing == 0f && f.time == 0f);
+        f = RippleMath.at(750, 1000f, 500f, 800f, 100f);   // raw 0.5
+        check("ripple size uses the farthest edge", f.width == f.height && f.width > 0f && f.width < 2 * 800f);
+        f = RippleMath.at(1500, 1000f, 500f, 800f, 100f);
+        check("ripple ends at the full diameter", near(f.width, 1600f, 0.01f) && near(f.blur, 0.5f, 1e-4f));
+        check("ripple fades are zero or done at the end", f.fadeFill == 0f && f.fadeRing == 0f && f.fadeSparkle == 0f);
+        check("ripple time in ms", near(f.time, 1500f, 1e-3f));
+        f = RippleMath.at(450, 1000f, 500f, 500f, 250f);   // raw 0.3
+        check("centre fill is half faded at 0.3", near(f.fadeFill, 0.5f, 1e-4f));
+        check("base ring starts fading at 0.3", near(f.fadeRing, 1f, 1e-4f));
+        check("sparkle ring still full at 0.3", near(f.fadeSparkle, 1f, 1e-4f));
+        f = RippleMath.at(300, 1000f, 500f, 500f, 250f);   // raw 0.2
+        check("fade in is quick (done by 0.1), fill already fading", f.fadeRing == 1f && near(f.fadeFill, 0.6667f, 1e-3f));
+        f = RippleMath.at(3000, 1000f, 500f, 500f, 250f);
+        check("progress clamps after the end", near(f.width, 1000f, 0.01f) && RippleMath.done(3000) && !RippleMath.done(1499));
+        check("size from the corner uses width and height", near(RippleMath.at(1500, 100f, 40f, 0f, 0f).width, 200f, 0.01f));
+    }
+
     static void squiggleTests() {
         check("cap at wave node is centred", Math.abs(SquiggleCap.startY(0f, 100f, 10f, 500f)) < 1e-4f);
         check("cap first half is a hill", Math.abs(SquiggleCap.startY(0.25f, 100f, 10f, 500f) + 5f) < 1e-4f);

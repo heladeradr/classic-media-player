@@ -75,19 +75,25 @@ final class Noise implements Runnable {
         current ^= 1;
         if (shaders[current] == null) shaders[current] = new RuntimeShader(NoiseShader.AGSL);
         RuntimeShader shader = shaders[current];
+        paint(canvas, shader, paint, width, height, colour, offsetX, offsetY, clock,
+                AndroidAppHelper.currentApplication().getResources().getDisplayMetrics().density);
+    }
+    static void paint(Canvas canvas, RuntimeShader shader, Paint paint, float width, float height,
+                      int colour, float offsetX, float offsetY, NoiseClock clock, float density) {
         shader.setFloatUniform("in_gridNum", 1.2f);
         shader.setFloatUniform("in_noiseMove", offsetX, offsetY, clock.z);
         shader.setFloatUniform("in_size", width, height);
         shader.setFloatUniform("in_aspectRatio", width / Math.max(height, 0.001f));
         shader.setFloatUniform("in_opacity", clock.level);
         shader.setFloatUniform("in_pixelDensity",
-                AndroidAppHelper.currentApplication().getResources().getDisplayMetrics().density);
+                density);
         shader.setColorUniform("in_color", (colour & 0xFFFFFF) | (150 << 24));
         paint.setShader(shader);
         paint.setBlendMode(BlendMode.PLUS);
         canvas.drawRect(0f, 0f, width, height, paint);
         paint.setShader(null);
     }
+
     @Override
     public void run() {
         try {

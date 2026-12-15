@@ -36,8 +36,8 @@ import com.heladeradragon.hdsclassicmediaplayer.a13.A13Palette;
  * Verified statically against Pixel 8 build CP4A.261205.008.B2.
  */
 public final class MainHook implements IXposedHookLoadPackage {
-    static final int VERSION = 12;
-    static final String VERSION_NAME = "2.4";   // build.ps1 checks this against the manifest
+    static final int VERSION = 13;
+    static final String VERSION_NAME = "2.5";   // build.ps1 checks this against the manifest
     private static final String TAG = "A13Media: ";
     private static final String UI = "com.android.systemui.media.remedia.ui.compose.";
     private static final String MEDIA_KT = UI + "MediaKt";
@@ -284,7 +284,7 @@ public final class MainHook implements IXposedHookLoadPackage {
     }
 
     @SuppressWarnings("unchecked")
-    private static A13Palette palette(Object wallpaperColors) {
+    static A13Palette palette(Object wallpaperColors) {
         Map<Integer, Integer> all = (Map<Integer, Integer>)
                 XposedHelpers.callMethod(wallpaperColors, "getAllColors");
         List<Integer> main = new ArrayList<>();
@@ -745,8 +745,10 @@ public final class MainHook implements IXposedHookLoadPackage {
     private final ThreadLocal<Boolean> inExpandedCard = new ThreadLocal<>();
 
     /**
-     * A13 pins the artist line 16dp above the button row and leaves 16dp before the play button.
-     * A17 centres the two lines against the button and leaves 8dp.
+     * A13 pins the artist line 16dp above the button row, level with the bottom of the 48dp play
+     * button (so the two lines sit low beside it, "Classic" spacing), and leaves 16dp before the
+     * play button. A17 centres the two lines against the button and leaves 8dp. "Comfortable"
+     * spacing is A13's but keeps A17's centring; "Compact" is stock (this feature is then off).
      */
     private void hookMetadataRow(Feature f) throws Throwable {
         Class<?> mediaKt = XposedHelpers.findClass(MEDIA_KT, cl);
@@ -767,6 +769,7 @@ public final class MainHook implements IXposedHookLoadPackage {
                 p -> inExpandedCard.remove())));
         f.hooks.add(XposedBridge.hookMethod(only(rowKt, "rowMeasurePolicy"), hook(f, p -> {
             if (inExpandedCard.get() != Boolean.TRUE || p.args[0] != start || p.args[1] != centre) return;
+            if (ConfigWatcher.current.centred) return;   // Comfortable: keep the text centred on the button
             // only the title row itself, not rows built by composables nested inside it
             if (!"CardForegroundContent".equals(mediaKtCaller())) return;
             p.args[1] = bottom;
