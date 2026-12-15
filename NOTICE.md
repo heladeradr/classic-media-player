@@ -1,8 +1,7 @@
 # Third-party notices
 
-This project's own code is MIT licensed (see `LICENSE`). Parts of it are ported from the
-Android Open Source Project (AOSP, `android13-qpr3-release`) and remain under the
-**Apache License 2.0** (https://www.apache.org/licenses/LICENSE-2.0), Copyright (C) The Android Open Source Project:
+This project is licensed under the **Apache License 2.0** (see `LICENSE`). Parts of it are ported from the
+Android Open Source Project (AOSP, `android13-qpr3-release`), Copyright (C) The Android Open Source Project:
 
 | File (under `app/src/com/heladeradragon/hdsclassicmediaplayer/`) | Derived from (AOSP) |
 | --- | --- |
