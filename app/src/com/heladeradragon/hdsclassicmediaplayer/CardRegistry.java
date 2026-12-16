@@ -143,7 +143,7 @@ public final class CardRegistry {
                 }
                 if (value == null) continue;
                 boolean isBackground = field.getName().equals("background");
-                if ((isBackground || iconTest.test(value)) && !found.contains(value)) {
+                if (isBackground || iconTest.test(value)) {
                     // identity, not equals(): the draw code hands over this very object
                     boolean dup = false;
                     for (Object o : found) if (o == value) { dup = true; break; }

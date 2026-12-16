@@ -36,8 +36,8 @@ import com.heladeradragon.hdsclassicmediaplayer.a13.A13Palette;
  * Verified statically against Pixel 8 build CP4A.261205.008.B2.
  */
 public final class MainHook implements IXposedHookLoadPackage {
-    static final int VERSION = 13;
-    static final String VERSION_NAME = "2.5";   // build.ps1 checks this against the manifest
+    static final int VERSION = 29;
+    static final String VERSION_NAME = "2.6";   // build.ps1 checks this against the manifest
     private static final String TAG = "A13Media: ";
     private static final String UI = "com.android.systemui.media.remedia.ui.compose.";
     private static final String MEDIA_KT = UI + "MediaKt";
@@ -325,6 +325,16 @@ public final class MainHook implements IXposedHookLoadPackage {
                     Integer accent = A13Palette.findNearest(accents, background, 3);
                     if (accent != null) lastAccent = accent;
                     p.setObjectExtra("accent", lastAccent);
+                    if (ConfigWatcher.current.balanced) {
+                        p.setObjectExtra("filmPalette", background);
+                        // Dynamic computes its own soft film from the actual crop.
+                        // Multiplying the stock scrim and the film would flatten the artwork again.
+                        List<Object> transparent = new ArrayList<>(2);
+                        transparent.add(box.invoke(null, composeColor(background & 0xFFFFFF)));
+                        transparent.add(box.invoke(null, composeColor(background & 0xFFFFFF)));
+                        p.args[0] = transparent;
+                        return;
+                    }
                     if (!ConfigWatcher.current.tint) return;
                     int[] scrim = A13Palette.findNearest(scrims, background, 3);
                     // not in the map while the colour scheme animates between tracks
@@ -340,13 +350,16 @@ public final class MainHook implements IXposedHookLoadPackage {
                 }, p -> {
                     Object accent = p.getObjectExtra("accent");
                     if (accent != null) scrimAccent.set((Integer) accent);
+                    Object palette = p.getObjectExtra("filmPalette");
+                    if (palette != null) scrimFilmPalette.set((Integer) palette);
                 })));
     }
 
     /** Pixel size of the artwork whose draw lambda is running on this thread. */
     private final ThreadLocal<int[]> artSize = new ThreadLocal<>();
     /** The artwork Icon whose draw lambda is running on this thread (identifies the card). */
-    private final ThreadLocal<Object> artIcon = new ThreadLocal<>();
+    private final ThreadLocal<Integer> scrimFilmPalette = new ThreadLocal<>();
+    private final ThreadLocal<Drawable> filmArtwork = new ThreadLocal<>();
     /** Lambda classes already looked at. */
     private final Set<Class<?>> drawLambdas = ConcurrentHashMap.newKeySet();
     /** Accent colour for the noise, set by the scrim hook while the artwork draw lambda runs. */
@@ -392,22 +405,53 @@ public final class MainHook implements IXposedHookLoadPackage {
             if (!method.getName().equals("invoke") || method.getParameterTypes().length != 1) continue;
             f.hooks.add(XposedBridge.hookMethod(method, hook(f, p -> {
                 scrimAccent.remove();
+                scrimFilmPalette.remove();
+                filmArtwork.remove();
                 Object loaded = source.get(p.thisObject);
                 if (loaded == null) return;
                 Drawable drawable = (Drawable) XposedHelpers.getObjectField(loaded, "drawable");
                 artSize.set(new int[] {drawable.getIntrinsicWidth(), drawable.getIntrinsicHeight()});
+                if (ConfigWatcher.current.balanced) filmArtwork.set(drawable);
                 fired("artwork size " + drawable.getIntrinsicWidth() + "x" + drawable.getIntrinsicHeight());
             }, p -> {
                 artSize.remove();
                 Integer accent = scrimAccent.get();
                 scrimAccent.remove();
+                Integer filmBg = scrimFilmPalette.get();
+                Drawable art = filmArtwork.get();
+                scrimFilmPalette.remove();
+                filmArtwork.remove();
+                if (accent == null) return;  // no media scrim, no artwork pass
                 Feature n = noise;
-                if (accent == null || n == null || !n.enabled()) return;   // no scrim = no artwork
-                try {
-                    drawNoise(n, p.args[0], source.get(p.thisObject), accent);
-                } catch (Throwable t) {
-                    n.fail(t);
+                boolean balanced = ConfigWatcher.current.balanced;
+                boolean animate = n != null && n.enabled();
+                if (!animate && !balanced) return;
+
+                Object scope = p.args[0];
+                long size = (Long) XposedHelpers.callMethod(scope, "getSize-NH-jbRc");
+                float w = Float.intBitsToFloat((int) (size >>> 32));
+                float h = Float.intBitsToFloat((int) size);
+                Object composeCanvas = XposedHelpers.callMethod(
+                        XposedHelpers.callMethod(scope, "getDrawContext"), "getCanvas");
+                Canvas canvas = (Canvas) XposedHelpers.getObjectField(composeCanvas, "internalCanvas");
+                if (balanced && filmBg != null) {
+                    A13Palette a13 = A13Palette.findNearest(palettes, filmBg, 3);
+                    int title = a13 == null ? 0xFFF4F4F4 : a13.textPrimary;
+                    int tint = a13 == null ? A13Palette.scrimFor(filmBg)[1] : a13.scrimEnd;
+                    float density = android.app.AndroidAppHelper.currentApplication().getResources()
+                            .getDisplayMetrics().density;
+                    ColorFilm.draw(canvas, art, w, h, density, accent, title, tint, 1f);
                 }
+                // Dynamic also observes the Compose state while Off. A settings change
+                // then redraws an already composed card without waiting for a track switch.
+                if (n != null && n.on) {
+                    try {
+                        if (drawNoise(n, canvas, w, h, source.get(p.thisObject), accent, balanced)) return;
+                    } catch (Throwable t) {
+                        n.fail(t);
+                    }
+                }
+
             })));
             log("artwork draw lambda found");
         }
@@ -434,7 +478,7 @@ public final class MainHook implements IXposedHookLoadPackage {
     /**
      * A13 drew the noise as its own view over the artwork, BlendMode.PLUS. Here the artwork draw
      * lambda (art, then scrim) gets a second pass right after it: the noise shader painted with
-     * PLUS on the same canvas. Only drawn when the scrim was drawn (there is artwork); when it
+     * PLUS (or Balanced's Normal + Overlay) on the same canvas. Only drawn over art; when it
      * shows is up to the setting: after a button press, or while the card's own session plays.
      */
     private void hookNoise(Feature f) throws Throwable {
@@ -446,14 +490,17 @@ public final class MainHook implements IXposedHookLoadPackage {
         XposedHelpers.findField(XposedHelpers.findClass(
                 "androidx.compose.ui.graphics.AndroidCanvas", cl), "internalCanvas");
 
-        // Card(viewModel, cardIndex, ...): remember each card's artwork and session state.
+        // Register after composition (before drawing). A before-hook is gated by the
+        // Noise option and would miss any Dynamic card composed while it was Off.
         f.hooks.add(XposedBridge.hookMethod(only(XposedHelpers.findClass(MEDIA_KT, cl), "Card"),
-                hook(f, p -> {
+                hook(f, null, p -> {
+                    Config.Snapshot config = ConfigWatcher.current;
+                    if (!config.trackTurbulence() || p.hasThrowable()) return;
                     List<?> list = (List<?>) getCards.invoke(p.args[0]);
                     int index = (Integer) p.args[1];
                     if (list == null || index < 0 || index >= list.size()) return;
                     if (cards.register(list.get(index))) fired("noise card registered");
-                }, null)));
+                })));
 
         // "After press". MediaUiEventLogger.logTapAction is inlined by R8, but what it calls is
         // the framework's logger: ids 1023-1026 are the media button taps, with the card's key.
@@ -470,17 +517,26 @@ public final class MainHook implements IXposedHookLoadPackage {
                     if (cards.press(p.args[3], SystemClock.uptimeMillis())) fired("noise button press");
                 }, null)));
         noise = f;
+        ConfigWatcher.onNoiseModeChanged = () -> {
+            if (!f.on) return;
+            try {
+                for (Noise n : noises.values()) n.refresh();
+            } catch (Throwable t) {
+                f.fail(t);
+            }
+        };
     }
 
-    private void drawNoise(Feature f, Object scope, Object loadedIcon, int accent) {
+    private boolean drawNoise(Feature f, Canvas canvas, float w, float h, Object loadedIcon,
+                              int accent, boolean balanced) {
         CardRegistry.Entry card = cards.find(loadedIcon);
         if (card == null) {
             // fail closed: no noise rather than noise on the wrong card
-            if (!unknownCardLogged) {
+            if (f.enabled() && !unknownCardLogged) {
                 unknownCardLogged = true;
                 log("noise: artwork of no known card, no noise for it");
             }
-            return;
+            return false;
         }
         Noise n = noises.get(card);
         if (n == null) {
@@ -491,13 +547,9 @@ public final class MainHook implements IXposedHookLoadPackage {
             noises.put(card, n);
             if (noises.size() > 32) noises.keySet().removeIf(e -> !e.alive());
         }
-        long size = (Long) XposedHelpers.callMethod(scope, "getSize-NH-jbRc");
-        Object composeCanvas = XposedHelpers.callMethod(
-                XposedHelpers.callMethod(scope, "getDrawContext"), "getCanvas");
-        Canvas canvas = (Canvas) XposedHelpers.getObjectField(composeCanvas, "internalCanvas");
-        n.draw(canvas, Float.intBitsToFloat((int) (size >>> 32)),
-                Float.intBitsToFloat((int) size), accent);
-        fired("noise");
+        boolean painted = n.draw(canvas, w, h, accent, balanced);
+        if (painted) fired("noise");
+        return painted;
     }
 
     // ---- carousel --------------------------------------------------------------------------

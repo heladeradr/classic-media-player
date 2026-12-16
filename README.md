@@ -18,11 +18,13 @@ On our new page, you can find three big buttons:
 * **Custom**: Lets you mix and match features to your liking (recommended)
 * **New**: Uses the new media player, disabling the module
 
+Album art tinting in Custom has three options: **Clear** (Android 13), **Dynamic** (Android 13 colours with adaptive tint opacity based on brightness and detail behind the text), and **Dark** (Android 17). Dynamic also has richer turbulence when enabled.
+
 The only thing you can't toggle is my squiggly bar end cap fix, that makes the end cap of the squiggly line round. I see no reason to turn that off. And the font. And the new swipe transition. Feel free to write a PR (??)
 
 ## OK, but what's YOUR setup?
 
-I turn the square play button off, enable the taller card and spacing, use the new album art colors, turbulence: always, full-width cards enabled, and page dots disabled. Feel free to use your OWN configuration.
+I turn the square play button off, use Comfortable spacing, Dynamic album art tinting, turbulence: always, full-width cards enabled, and page dots disabled. Feel free to use your OWN configuration.
 
 ## Compatibility
 

@@ -96,6 +96,7 @@ final class PreviewCard extends View {
     private final Anim aTall = new Anim(0, 0.002f);     // 0 = stock spacing, 1 = A13 spacing and taller card
     private final Anim aCentred = new Anim(0, 0.002f);  // 1 = title block centred on the play button
     private final Anim aTint = new Anim(0, 0.002f);     // 1 = A13 artwork colours
+    private final Anim aBalanced = new Anim(0, 0.002f); // highlight roll-off and artist accent
     private final Anim aPeek = new Anim(0, 0.002f);     // 1 = next card peeks in
     private final Anim aDots = new Anim(0, 0.002f);
 
@@ -189,6 +190,7 @@ final class PreviewCard extends View {
         set(aTall, options.layout ? 1 : 0, snap);
         set(aCentred, options.centred || !options.layout ? 1 : 0, snap);
         set(aTint, options.tint ? 1 : 0, snap);
+        set(aBalanced, options.balanced ? 1 : 0, snap);
         set(aPeek, options.cards ? 0 : 1, snap);
         set(aDots, options.dots ? 1 : 0, snap);
         invalidate();
@@ -472,6 +474,7 @@ final class PreviewCard extends View {
         again |= aTall.step(dt);
         again |= aCentred.step(dt);
         again |= aTint.step(dt);
+        again |= aBalanced.step(dt);
         again |= aPeek.step(dt);
         again |= aDots.step(dt);
 
@@ -550,9 +553,15 @@ final class PreviewCard extends View {
                 A13Palette.scrimRadius(w, height, p.art.getWidth(), p.art.getHeight()), f);
         int centre = Anim.lerpColour(alpha(p.colours.playIcon, 0xA6), alpha(p.colours.scrimStart, 0x3F), f);
         int edge = Anim.lerpColour(alpha(p.colours.playIcon, 0xBF), alpha(p.colours.scrimEnd, 0xFF), f);
-        paint.setShader(new RadialGradient(w / 2, height / 2, radius, centre, edge, Shader.TileMode.CLAMP));
-        canvas.drawRect(0, 0, w, height, paint);
-        paint.setShader(null);
+        if (aBalanced.value < 1f) {
+            paint.setShader(new RadialGradient(w / 2, height / 2, radius, centre, edge, Shader.TileMode.CLAMP));
+            paint.setAlpha(Math.round(255f * (1f - aBalanced.value)));
+            canvas.drawRect(0, 0, w, height, paint);
+            paint.setShader(null);
+            paint.setAlpha(255);
+        }
+        ColorFilm.draw(canvas, p.art, w, height, 1f, p.colours.playBg,
+                p.colours.textPrimary, p.colours.scrimEnd, aBalanced.value);
     }
 
     private void noise(Canvas canvas, Player p, float w, float height) {
@@ -560,7 +569,8 @@ final class PreviewCard extends View {
         if (p.shader == null) p.shader = new RuntimeShader(NoiseShader.AGSL);
         canvas.save();
         canvas.scale(1 / d, 1 / d);   // the shader works in pixels
-        Noise.paint(canvas, p.shader, p.noisePaint, w * d, height * d, p.colours.playBg, 0.3f, 0.7f, p.clock, d);
+        Noise.paint(canvas, p.shader, p.noisePaint, w * d, height * d, p.colours.playBg,
+                0.3f, 0.7f, p.clock, d, aBalanced.value);
         canvas.restore();
     }
 
@@ -647,6 +657,7 @@ final class PreviewCard extends View {
         int accent = p.colours.playBg;
         int text = Anim.lerpColour(Color.WHITE, p.colours.textPrimary, f);
         int second = Anim.lerpColour(Color.WHITE, p.colours.textSecondary, f);
+        second = Anim.lerpColour(second, accent, aBalanced.value);
 
         // app icon and the output button
         draw(canvas, note, 28, 28, 24, accent);

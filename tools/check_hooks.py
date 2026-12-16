@@ -103,6 +103,9 @@ method(MK, 'Metadata-FHprtrg')
 method(C + 'material3.TextKt', 'Text-Nvy7gAk')
 method(C + 'material3.SliderDefaults', 'colors-q0g_0yA')
 field(UI + 'MediaKt$rememberAnimatedColorScheme$1$1', '$animatedBackground$delegate')
+# Balanced: same animated primary as the play fill; identify the title by its modifier.
+field(UI + 'MediaKt$rememberAnimatedColorScheme$1$1', '$animatedPrimary$delegate')
+field(C + 'ui.platform.TestTagElement', 'tag', 'Ljava/lang/String;', False)
 method(C + 'animation.core.AnimateAsState', 'getValue', '()Ljava/lang/Object;')
 method(C + 'foundation.layout.PaddingKt', 'padding-3ABfNKs', '(' + MOD + 'F)' + MOD)
 for f in ('CenterVertically', 'Bottom'):

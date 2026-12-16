@@ -45,7 +45,7 @@ import de.robv.android.xposed.XposedHelpers;
  * button, switches, connected button groups in categories, footer), so it looks and behaves like
  * the rest of the app.
  *
- * The two multiple-choice options (spacing, turbulence noise) are Settings' own segmented button
+ * Spacing, album art tinting and turbulence noise use Settings' own segmented button
  * preference, which already is the Material 3 Expressive connected button group. After Settings
  * has bound it, the labels are moved inside the buttons, the buttons are made smaller and a
  * description of the active option is added under them. Settings treats a segmented button as a
@@ -83,8 +83,7 @@ final class SettingsUi {
 
     /** {settings key, title, summary} of the switches. */
     private static final String[][] PLAYER = {
-            {Config.K_PLAY, "Square play button", "Turn off for the Android 17 pill"},
-            {Config.K_TINT, "Album art colours", "Android 13 tinting, updates with the next track"}};
+            {Config.K_PLAY, "Square play button", "Turn off for the Android 17 pill"}};
     private static final String[][] CARDS = {
             {Config.K_CARDS, "Full-width cards", "Turn off to peek at the next card"},
             {Config.K_DOTS, "Page dots", "Shown when there is more than one player"}};
@@ -107,6 +106,13 @@ final class SettingsUi {
                     "Android 13 spacing, with the title and artist centred on the play button."),
             new Choice(Config.SPACING_COMPACT, "Compact",
                     "The stock Android 17 spacing and card height.")};
+    private static final Choice[] TINT = {
+            new Choice(Config.TINT_CLASSIC, "Clear",
+                    "Android 13 colours, with brighter artwork and a muted artist name."),
+            new Choice(Config.TINT_BALANCED, "Dynamic",
+                    "Android 13 colours with tint opacity that adapts to artwork brightness and detail for readability. The artist matches the play button."),
+            new Choice(Config.TINT_NEW, "Dark",
+                    "The darker Android 17 tint and white text.")};
     private static final Choice[] NOISE = {
             new Choice(Config.NOISE_PRESS, "After press",
                     "Noise shows over the album art for a few seconds after you press a button, like Android 13."),
@@ -303,11 +309,15 @@ final class SettingsUi {
                             Config.SPACING_COMPACT.equals(value) ? "0" : "1");
                 }));
 
-        rows.add(choices(cl, context, category(cl, context, screen, 2, "Turbulence noise"), Config.K_NOISE,
+        rows.add(choices(cl, context, category(cl, context, screen, 2, "Album art tinting"), Config.K_TINT,
+                TINT, () -> Config.tintMode(saved), editable,
+                value -> Settings.Secure.putString(resolver, Config.K_TINT, value)));
+
+        rows.add(choices(cl, context, category(cl, context, screen, 3, "Turbulence noise"), Config.K_NOISE,
                 NOISE, () -> Config.noiseMode(saved), editable,
                 value -> Settings.Secure.putString(resolver, Config.K_NOISE, value)));
 
-        addSwitches(cl, context, resolver, category(cl, context, screen, 3, "Multiple players"),
+        addSwitches(cl, context, resolver, category(cl, context, screen, 4, "Multiple players"),
                 CARDS, switches);
         refresh.run();
 
@@ -331,7 +341,7 @@ final class SettingsUi {
     private static void status(ClassLoader cl, Context context, ContentResolver resolver,
                                Object screen) {
         try {
-            Object category = category(cl, context, screen, 4, "Module status");
+            Object category = category(cl, context, screen, 5, "Module status");
             String text = Settings.Secure.getString(resolver, Config.K_STATUS);
             if (text == null || text.isEmpty()) {
                 text = "Not reported yet. Enable the module for System UI in your LSPosed manager,"

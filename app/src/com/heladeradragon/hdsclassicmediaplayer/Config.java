@@ -18,13 +18,17 @@ public final class Config {
     public static final String K_LAYOUT = "a13media_tall_layout";    // before v2.5: A13 spacing on/off (see K_SPACING)
     public static final String K_SPACING = "a13media_spacing";       // classic / comfortable / compact
     public static final String K_NOISE = "a13media_turbulence";      // turbulence noise
-    public static final String K_TINT = "a13media_art_tint";         // A13 artwork colours
+    public static final String K_TINT = "a13media_art_tint";         // 1 (classic) / balanced / 0 (stock)
     public static final String K_DOTS = "a13media_page_dots";        // page indicator dots
     public static final String K_STATUS = "a13media_status";          // written by System UI, shown in Settings; not a setting
     public static final String K_CARDS = "a13media_full_cards";      // full-width cards (no peeking next card)
     public static final String SPACING_CLASSIC = "classic";          // A13 as it was: text bottom-anchored beside the play button
     public static final String SPACING_COMFORTABLE = "comfortable";  // A13 spacing, text centred on the play button
     public static final String SPACING_COMPACT = "compact";          // A17 stock spacing
+    // Clear / Dynamic / Dark reuse the old switch key and both of its stored values.
+    public static final String TINT_CLASSIC = "1";
+    public static final String TINT_BALANCED = "balanced";
+    public static final String TINT_NEW = "0";
     public static final String PRESET_CLASSIC = "classic";
     public static final String PRESET_CUSTOM = "custom";
     public static final String PRESET_NEW = "new";
@@ -40,11 +44,11 @@ public final class Config {
     /** The effective state: every option already combined with the master switch and the preset. */
     public static final class Snapshot {
         /** layout = any Android 13 spacing (classic or comfortable); centred = comfortable. */
-        public final boolean classic, custom, play, layout, centred, noise, noiseAlways, tint, dots, cards;
+        public final boolean classic, custom, play, layout, centred, noise, noiseAlways, tint, balanced, dots, cards;
         public final String spacing;
 
         Snapshot(boolean classic, boolean custom, boolean play, String spacing,
-                 String noiseMode, boolean tint, boolean dots, boolean cards) {
+                 String noiseMode, String tintMode, boolean dots, boolean cards) {
             this.classic = classic;
             this.custom = custom;
             this.play = classic && play;
@@ -53,10 +57,14 @@ public final class Config {
             this.centred = classic && SPACING_COMFORTABLE.equals(spacing);
             this.noise = classic && !NOISE_OFF.equals(noiseMode);
             this.noiseAlways = classic && NOISE_ALWAYS.equals(noiseMode);
-            this.tint = classic && tint;
+            this.tint = classic && !TINT_NEW.equals(tintMode);
+            this.balanced = custom && TINT_BALANCED.equals(tintMode);
             this.dots = classic && dots;
             this.cards = classic && cards;
         }
+
+        /** Dynamic observes mode changes even while Off, without drawing or ticking. */
+        public boolean trackTurbulence() { return balanced || noise; }
 
         public boolean allows(Group g) {
             switch (g) {
@@ -76,7 +84,7 @@ public final class Config {
             if (!classic) return PRESET_NEW;
             return (custom ? "custom" : "classic") + " play=" + b(play) + " spacing=" + spacing
                     + " noise=" + (noiseAlways ? NOISE_ALWAYS : noise ? NOISE_PRESS : "0")
-                    + " tint=" + b(tint) + " dots=" + b(dots)
+                    + " tint=" + (balanced ? TINT_BALANCED : b(tint)) + " dots=" + b(dots)
                     + " cards=" + b(cards);
         }
 
@@ -117,6 +125,16 @@ public final class Config {
         return on(get, K_LAYOUT) ? SPACING_CLASSIC : SPACING_COMPACT;
     }
 
+    /** The two legacy values retain their behaviour. Only Custom may select Balanced. */
+    public static String tintMode(Function<String, String> get) {
+        String preset = preset(get);
+        if (PRESET_NEW.equals(preset)) return TINT_NEW;
+        if (!PRESET_CUSTOM.equals(preset)) return TINT_CLASSIC;
+        String v = value(get, K_TINT);
+        if (TINT_BALANCED.equals(v)) return TINT_BALANCED;
+        return TINT_NEW.equals(v) ? TINT_NEW : TINT_CLASSIC;
+    }
+
     /** NOISE_PRESS, NOISE_ALWAYS or NOISE_OFF, as the preset makes it. */
     public static String noiseMode(Function<String, String> get) {
         String preset = preset(get);
@@ -142,7 +160,7 @@ public final class Config {
                 !custom || on(get, K_PLAY),
                 spacing(get),
                 noiseMode(get),
-                !custom || on(get, K_TINT),
+                tintMode(get),
                 !custom || on(get, K_DOTS),
                 !custom || on(get, K_CARDS));
     }

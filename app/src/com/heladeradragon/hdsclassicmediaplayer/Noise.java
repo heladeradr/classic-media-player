@@ -16,7 +16,7 @@ import java.util.Random;
 import de.robv.android.xposed.XposedHelpers;
 
 /**
- * A13 turbulence noise (separate PLUS layer over the artwork and scrim) of ONE card: either for a
+ * A13 turbulence noise of ONE card: either for a
  * while after one of its buttons is pressed (as A13), or all the time its session plays.
  * Everything happens on the main thread: draw() is called from Compose's draw phase, run() from a
  * Handler. Each card has its own instance (own clock, own redraw state, own shader).
@@ -56,13 +56,11 @@ final class Noise implements Runnable {
         this.card = card;
     }
 
-    /**
-     * Draws the noise as its own layer, BlendMode.PLUS over what is already on the canvas (the art
-     * and its scrim), exactly like A13's TurbulenceNoiseView did. Nothing is drawn while faded out.
-     */
-    void draw(Canvas canvas, float width, float height, int colour) {
-        if (Looper.myLooper() != Looper.getMainLooper()) return;
+    /** Returns false when silent so Balanced can tone the background without running the shader. */
+    boolean draw(Canvas canvas, float width, float height, int colour, boolean balanced) {
+        if (Looper.myLooper() != Looper.getMainLooper() || !canvas.isHardwareAccelerated()) return false;
         XposedHelpers.callMethod(redraw, "getValue");
+        if (!feature.enabled()) return false;  // observe only; never paint/tick while Off
         lastDraw = SystemClock.uptimeMillis();
         bumpedSinceDraw = 0;
         if (!ticking) {
@@ -70,28 +68,49 @@ final class Noise implements Runnable {
             lastTick = lastDraw;
             handler.post(this);
         }
-        if (clock.level <= 0f || width <= 0f || height <= 0f) return;
+        if (clock.level <= 0f || width <= 0f || height <= 0f) return false;
         // Alternate two shaders: a display list from the previous frame may still reference one.
         current ^= 1;
         if (shaders[current] == null) shaders[current] = new RuntimeShader(NoiseShader.AGSL);
         RuntimeShader shader = shaders[current];
         paint(canvas, shader, paint, width, height, colour, offsetX, offsetY, clock,
-                AndroidAppHelper.currentApplication().getResources().getDisplayMetrics().density);
+                AndroidAppHelper.currentApplication().getResources().getDisplayMetrics().density,
+                balanced ? 1f : 0f);
+        return true;
     }
+
     static void paint(Canvas canvas, RuntimeShader shader, Paint paint, float width, float height,
-                      int colour, float offsetX, float offsetY, NoiseClock clock, float density) {
+                      int colour, float offsetX, float offsetY, NoiseClock clock, float density, float balance) {
         shader.setFloatUniform("in_gridNum", 1.2f);
         shader.setFloatUniform("in_noiseMove", offsetX, offsetY, clock.z);
         shader.setFloatUniform("in_size", width, height);
         shader.setFloatUniform("in_aspectRatio", width / Math.max(height, 0.001f));
-        shader.setFloatUniform("in_opacity", clock.level);
-        shader.setFloatUniform("in_pixelDensity",
-                density);
-        shader.setColorUniform("in_color", (colour & 0xFFFFFF) | (150 << 24));
+        // PLUS can fade the light itself. Overlay must fade the layer's alpha instead,
+        // otherwise a zero-intensity black sample would keep darkening the artwork.
+        shader.setFloatUniform("in_opacity", balance > 0 ? 1f : clock.level);
+        shader.setFloatUniform("in_coverage", balance > 0 ? 1f : 0f);
+        shader.setFloatUniform("in_pixelDensity", density);
+        int alpha = balance > 0 ? Math.round(150 * clock.level) : 150;
+        shader.setColorUniform("in_color", (colour & 0xFFFFFF) | (alpha << 24));
+        if (balance > 0) {
+            BalancedArt.draw(canvas, width, height, shader, balance);
+            return;
+        }
         paint.setShader(shader);
         paint.setBlendMode(BlendMode.PLUS);
         canvas.drawRect(0f, 0f, width, height, paint);
         paint.setShader(null);
+    }
+
+    /** A settings change can happen with a static card and no running animation. */
+    void refresh() {
+        if (!card.alive()) return;
+        if (!feature.enabled()) {
+            handler.removeCallbacks(this);
+            ticking = showing = false;
+            clock.level = 0f;
+        }
+        XposedHelpers.callMethod(redraw, "setValue", ++frame);
     }
 
     @Override

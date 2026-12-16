@@ -55,6 +55,13 @@ public class GuardPaletteTest {
 
     // v2.3: the artwork is found by object-graph search, not by compiler-generated field names
     static class FakeIcon { }
+    static class EqualIcon extends FakeIcon {
+        @Override public boolean equals(Object o) { return o instanceof EqualIcon; }
+        @Override public int hashCode() { return 1; }
+    }
+    static class PairOfIcons {
+        final FakeIcon first = new EqualIcon(), second = new EqualIcon();
+    }
     static class Hop { Object next; Hop(Object n) { next = n; } }
     static class RenamedCard {
         Object key;
@@ -80,8 +87,11 @@ public class GuardPaletteTest {
         for (int i = 0; i < 12; i++) chain = new Hop(chain);
         check("search is depth bounded", r.register(new RenamedCard("d", chain, new Paused())) && r.find(far) == null);
         // two icons in one card (app icon + artwork): either identifies the card
-        FakeIcon first = new FakeIcon(), second = new FakeIcon();
-        check("several icons", r.register(new RenamedCard("m", new Hop(first), new Playing())) && r.find(first) == r.find(first));
+        PairOfIcons pair = new PairOfIcons();
+        check("distinct but equal icons are both tracked by identity",
+                r.register(new RenamedCard("m", pair, new Playing())) && r.find(pair.first) != null
+                        && r.find(pair.first) == r.find(pair.second));
+        check("equals alone cannot steal a card's noise", r.find(new EqualIcon()) == null);
         check("card without any icon still registers", r.register(new RenamedCard("n", "no icon here", new Playing())));
     }
     static void cardTests() {
@@ -216,6 +226,7 @@ public class GuardPaletteTest {
         check("wraps through dark and comes back", sawDark && sawBack);
         configTests();
         spacingTests();
+        tintTests();
         squiggleTests();
         cardTests();
         cardDiscoveryTests();
@@ -224,9 +235,62 @@ public class GuardPaletteTest {
         pressTests();
         fxTests();
         rippleTests();
+        filmTests();
         carouselTests();
         System.out.println(count + " checks, " + fails + " failed");
         if (fails > 0) System.exit(1);
+    }
+
+    static void tintTests() {
+        Map<String, String> m = new java.util.HashMap<>();
+        check("fresh: classic artwork", Config.tintMode(m::get).equals(Config.TINT_CLASSIC)
+                && Config.DEFAULT.tint && !Config.DEFAULT.balanced);
+        m.put(Config.K_TINT, Config.TINT_BALANCED);
+        check("preset Classic overrides Balanced", !Config.parse(m::get).balanced && Config.parse(m::get).tint);
+        m.put(Config.K_PRESET, Config.PRESET_CUSTOM);
+        m.put(Config.K_NOISE, Config.NOISE_OFF);
+        m.put(Config.K_SPACING, Config.SPACING_COMPACT);
+        Config.Snapshot s = Config.parse(m::get);
+        check("Balanced applies to art even without noise", s.balanced && s.tint
+                && s.allows(Config.Group.TINT_OR_NOISE) && !s.allows(Config.Group.NOISE));
+        check("Balanced leaves compact spacing alone", !s.layout);
+        check("Dynamic Off observes mode changes without enabling noise", s.trackTurbulence() && !s.noise);
+        m.put(Config.K_NOISE, Config.NOISE_ALWAYS);
+        check("Balanced + Always", Config.parse(m::get).balanced && Config.parse(m::get).noiseAlways);
+        m.put(Config.K_NOISE, Config.NOISE_PRESS);
+        check("Balanced + After press", Config.parse(m::get).noise && !Config.parse(m::get).noiseAlways);
+        m.put(Config.K_PRESET, Config.PRESET_NEW);
+        check("preset New overrides Balanced", !Config.parse(m::get).balanced && !Config.parse(m::get).tint);
+        m.put(Config.K_PRESET, Config.PRESET_CUSTOM);
+        check("returning to Custom restores Balanced", Config.parse(m::get).balanced);
+        m.put(Config.K_CLASSIC, "0");
+        check("master off overrides Balanced", !Config.parse(m::get).balanced && !Config.parse(m::get).tint);
+        m.remove(Config.K_CLASSIC);
+        m.put(Config.K_TINT, "0");
+        check("legacy off leaves stock art + independent noise", !Config.parse(m::get).tint
+                && !Config.parse(m::get).balanced && Config.parse(m::get).noise);
+        for (String v : new String[] {"1", "unknown", null}) {
+            m.put(Config.K_TINT, v);
+            check("old/unknown setting stays classic: " + v,
+                    Config.parse(m::get).tint && !Config.parse(m::get).balanced);
+        }
+        check("both observers watch the saved tint key",
+                java.util.Arrays.asList(Config.ALL_KEYS).contains(Config.K_TINT));
+
+        // The artist is A1-100. Check its actual quantized contrast, not the target
+        // tone, over the shader's maximum Y including extra room for 8-bit rounding.
+        double minimum = Double.POSITIVE_INFINITY;
+        for (int r = 0; r <= 255; r += 51) for (int g = 0; g <= 255; g += 51) {
+            for (int b = 0; b <= 255; b += 51) {
+                int seed = 0xFF000000 | (r << 16) | (g << 8) | b;
+                A13Palette p = A13Palette.from(Map.of(seed, 1), List.of());
+                double tone = Math.min(lstar(p.playBg), lstar(p.textPrimary));
+                double y = Math.pow((tone + 16) / 116, 3);
+                minimum = Math.min(minimum, (y + 0.05) / (0.122 + 0.05));
+            }
+        }
+        check("Balanced title and artist >= 4.5:1 across 216 seed colours", minimum >= 4.5);
+        System.out.printf("Balanced minimum at Y=0.122: %.3f:1%n", minimum);
     }
 
     static void spacingTests() {
@@ -301,6 +365,7 @@ public class GuardPaletteTest {
         check("new = stock: every group denied",
                 java.util.Arrays.stream(Config.Group.values()).noneMatch(stock::allows));
         check("new preset noise off", Config.noiseMode(m::get).equals(Config.NOISE_OFF));
+        check("stock player needs no card tracking", !Config.parse(m::get).trackTurbulence());
         m.clear();
         m.put(Config.K_CLASSIC, "0");
         check("old switch off shows as New", Config.preset(m::get).equals(Config.PRESET_NEW));
@@ -439,6 +504,35 @@ public class GuardPaletteTest {
         check("max scroll is 0 for one page", one.pageScroll(0, 1) == 0f);
     }
 
+    static void filmTests() {
+        int w=32,h=32; int[] p=new int[w*h];
+        java.util.Arrays.fill(p,0xff272727);
+        float dark=com.heladeradragon.hdsclassicmediaplayer.FilmMath.opacity(p,w,h);
+        for(int y=0;y<h;y++) for(int x=0;x<w;x++) p[y*w+x]=((x/2+y/2)%2==0?0xff050505:0xff494949);
+        float darkBusy=com.heladeradragon.hdsclassicmediaplayer.FilmMath.opacity(p,w,h);
+        check("dark detail increases opacity independently of brightness",darkBusy>dark+.10f);
+        java.util.Arrays.fill(p,0xffc4c4c4);
+        float flat=com.heladeradragon.hdsclassicmediaplayer.FilmMath.opacity(p,w,h);
+        for(int y=0;y<h;y++) for(int x=0;x<w;x++) p[y*w+x]=((x/2+y/2)%2==0?0xff8c8c8c:0xfffcfcfc);
+        float busy=com.heladeradragon.hdsclassicmediaplayer.FilmMath.opacity(p,w,h);
+        check("bright detail increases opacity at same mean",busy>flat);
+        check("brighter flat increases opacity",flat>dark);
+        float last=-1;
+        boolean continuous=true;
+        for(int i=0;i<256;i++){
+            java.util.Arrays.fill(p,0xff000000|i<<16|i<<8|i);
+            float next=com.heladeradragon.hdsclassicmediaplayer.FilmMath.opacity(p,w,h);
+            continuous &= next>=last && (last<0 || next-last<.01);
+            last=next;
+        }
+        check("continuous monotonic flat brightness spectrum",continuous);
+        java.util.Arrays.fill(p,0xff000000);
+        check("opacity floor lifted 12 percentage points",Math.abs(com.heladeradragon.hdsclassicmediaplayer.FilmMath.opacity(p,w,h)-.12)<.00001);
+        check("white opacity reflects brightness weight",Math.abs(last-(.12+.88*(1-Math.exp(-1.1))))<.00001);
+        check("dark tint lightness scaled before cap",Math.abs(com.heladeradragon.hdsclassicmediaplayer.FilmMath.lightness(com.heladeradragon.hdsclassicmediaplayer.FilmMath.filmColor(0xff123456))-.8*com.heladeradragon.hdsclassicmediaplayer.FilmMath.lightness(0xff123456))<.004);
+        int capped=com.heladeradragon.hdsclassicmediaplayer.FilmMath.filmColor(0xffd0a080);
+        check("OKLab tint lightness capped",com.heladeradragon.hdsclassicmediaplayer.FilmMath.lightness(capped)<.4);
+    }
     static void rippleTests() {
         RippleMath.Frame f = RippleMath.at(0, 1000f, 500f, 800f, 100f);
         check("ripple starts empty", f.width == 0f && f.fadeFill == 0f && f.fadeRing == 0f && f.time == 0f);

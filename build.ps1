@@ -22,7 +22,7 @@ $m = ([xml](Get-Content app\AndroidManifest.xml -Raw)).manifest.versionName
 if (-not (Select-String -Path "$pkg\MainHook.java" -SimpleMatch "VERSION_NAME = `"$m`";" -Quiet)) { throw "MainHook.VERSION_NAME differs from the manifest ($m)" }
 Write-Host "[1] unit tests (pure logic, desktop JVM)"
 $pure = @(Get-ChildItem "$pkg\a13" -Filter *.java | ForEach-Object { $_.FullName })
-foreach ($n in 'Guard','NoiseClock','PressWindow','ComposeBits','CardRegistry','Status','Config','SquiggleCap','Bezier','Anim','ButtonFx','RippleMath','CarouselMath') { $pure += "$pkg\$n.java" }
+foreach ($n in 'Guard','NoiseClock','PressWindow','ComposeBits','CardRegistry','Status','Config','SquiggleCap','Bezier','Anim','ButtonFx','RippleMath','CarouselMath','FilmMath') { $pure += "$pkg\$n.java" }
 $pure += "app\test\GuardPaletteTest.java"
 & javac -d "$tmp\test" @pure ; if ($LASTEXITCODE) { throw "javac tests" }
 & java -cp "$tmp\test" GuardPaletteTest ; if ($LASTEXITCODE) { throw "unit tests failed" }
@@ -34,8 +34,9 @@ Write-Host "[3] javac"
 $src = @(Get-ChildItem app\src -Recurse -Filter *.java | ForEach-Object { $_.FullName })
 & javac --release 11 -Xlint:-options -cp "$jar;$api" -d "$tmp\classes" @src ; if ($LASTEXITCODE) { throw "javac" }
 Write-Host "[4] d8"
-$cls = @(Get-ChildItem "$tmp\classes" -Recurse -Filter *.class | ForEach-Object { $_.FullName })
-& "$bt\d8.bat" --min-api 33 --lib $jar --output "$tmp\dex" @cls ; if ($LASTEXITCODE) { throw "d8" }
+# Passing every absolute class path to d8.bat can exceed cmd.exe's command-line limit.
+& jar --create --file "$tmp\classes.jar" --no-manifest -C "$tmp\classes" . ; if ($LASTEXITCODE) { throw "classes jar" }
+& "$bt\d8.bat" --min-api 33 --lib $jar --output "$tmp\dex" "$tmp\classes.jar" ; if ($LASTEXITCODE) { throw "d8" }
 Write-Host "[5] package + zipalign"
 python -c "import zipfile; z=zipfile.ZipFile(r'$tmp\base.apk','a',zipfile.ZIP_DEFLATED); z.write(r'$tmp\dex\classes.dex','classes.dex'); z.close()" ; if ($LASTEXITCODE) { throw "zip" }
 & "$bt\zipalign.exe" -f -p 4 "$tmp\base.apk" "$tmp\aligned.apk" ; if ($LASTEXITCODE) { throw "zipalign" }

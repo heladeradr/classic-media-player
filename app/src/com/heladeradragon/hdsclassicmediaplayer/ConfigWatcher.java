@@ -11,6 +11,8 @@ import android.provider.Settings;
 final class ConfigWatcher {
     static volatile Config.Snapshot current = Config.DEFAULT;
     private static int tries;
+    // Only changed and invoked on the main thread, after settings have been read.
+    static volatile Runnable onNoiseModeChanged;
 
     static void start() {
         Handler main = new Handler(Looper.getMainLooper());
@@ -66,7 +68,11 @@ final class ConfigWatcher {
     }
     private static void read(Context context) {
         try {
+            Config.Snapshot old = current;
             current = Config.parse(k -> Settings.Secure.getString(context.getContentResolver(), k));
+            Runnable redraw = onNoiseModeChanged;
+            if (redraw != null && (old.noise != current.noise || old.noiseAlways != current.noiseAlways
+                    || old.balanced != current.balanced)) redraw.run();
             MainHook.log("settings: " + current);
         } catch (Throwable t) {
             MainHook.log("settings read failed: " + t);

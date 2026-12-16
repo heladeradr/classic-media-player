@@ -68,6 +68,7 @@ final class NoiseShader {
             + "            uniform vec2 in_size;\n"
             + "            uniform float in_aspectRatio;\n"
             + "            uniform float in_opacity;\n"
+            + "            uniform float in_coverage;\n"
             + "            uniform float in_pixelDensity;\n"
             + "            layout(color) uniform vec4 in_color;\n"
             + "            float getLuminosity(vec3 c) {\n"
@@ -87,6 +88,15 @@ final class NoiseShader {
             + "                vec3 color = mask * 0.6;\n"
             + "                float dither = triangleNoise(p * in_pixelDensity) / 255.;\n"
             + "                color = (color + dither.rrr) * in_color.a;\n"
+            // A one-sided PLUS layer only brightens. Dynamic also uses the negative
+            // half of the smooth noise as a translucent black trough. No constant
+            // alpha: zero signal (or zero clock level) must be truly transparent.
+            + "                if (in_coverage > 0.5) {\n"
+            + "                    color = clamp(color, 0.0, in_color.a);\n"
+            + "                    float light = max(color.r, max(color.g, color.b));\n"
+            + "                    float shade = clamp(-luma, 0.0, 1.0) * 0.30 * in_color.a;\n"
+            + "                    return vec4(color, max(light, shade));\n"
+            + "                }\n"
             + "                return vec4(color, in_color.a);\n"
             + "            }\n";
 }
